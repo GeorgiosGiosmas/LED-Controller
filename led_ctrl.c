@@ -20,7 +20,53 @@ static struct cdev led_cdev;
 static struct class *led_class;
 static struct device *led_device;
 
+/* ── ioctl handler ──────────────────────────────────────── */
+static long led_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+    int led_id;
 
+    /* For LED_STATUS_ALL we don't need an id */
+    if (cmd == LED_STATUS_ALL) {
+        int mask = 0, i;
+        for (i = 0; i < LED_COUNT; i++)
+            if (led_state[i] == LED_STATE_ON) mask |= (1 << i);
+        return copy_to_user((int __user *)arg, &mask, sizeof(mask)) ? -EFAULT : 0;
+    }
+
+    /* All other commands take a LED index */
+    if (copy_from_user(&led_id, (int __user *)arg, sizeof(led_id)))
+        return -EFAULT;
+    if (led_id < 0 || led_id >= LED_COUNT)
+        return -EINVAL;
+
+    switch (cmd) {
+    case LED_ON:
+        led_state[led_id] = LED_STATE_ON;
+        pr_info("led_ctrl: LED %d ON\n", led_id);
+        break;
+    case LED_OFF:
+        led_state[led_id] = LED_STATE_OFF;
+        pr_info("led_ctrl: LED %d OFF\n", led_id);
+        break;
+    case LED_BLINK:
+        led_state[led_id] = LED_STATE_BLINK;
+        pr_info("led_ctrl: LED %d BLINK\n", led_id);
+        break;
+    default:
+        return -ENOTTY;
+    }
+    return 0;
+}
+
+static int led_open(struct inode *i, struct file *f)
+{ 
+    return 0; 
+}
+
+static int led_release(struct inode *i, struct file *f)
+{ 
+    return 0; 
+}
 
 static const struct file_operations led_fops = {
     .owner          = THIS_MODULE,
@@ -28,6 +74,48 @@ static const struct file_operations led_fops = {
     .release        = led_release,
     .unlocked_ioctl = led_ioctl,
 };
+
+/* ── sysfs attributes ───────────────────────────────────── */
+/* 
+ * NEW CONCEPT: sysfs_show is called when userspace does: cat /sys/.../status
+ * sysfs_store is called when userspace does: echo "1 on" > /sys/.../control
+ */
+
+static ssize_t status_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    int i, len = 0;
+    const char *state_str[] = {"OFF", "ON", "BLINK"};
+
+    for (i = 0; i < LED_COUNT; i++)
+        len += scnprintf(buf + len, PAGE_SIZE - len,
+                         "LED%d: %s\n", i, state_str[led_state[i]]);
+    return len;
+}
+
+static ssize_t control_store(struct device *dev, struct device_attribute *attr,
+                              const char *buf, size_t count)
+{
+    int led_id;
+    char cmd[16];
+
+    /* Expect: "0 on", "2 blink", "3 off" etc. */
+    if (sscanf(buf, "%d %15s", &led_id, cmd) != 2)
+        return -EINVAL;
+    if (led_id < 0 || led_id >= LED_COUNT)
+        return -EINVAL;
+
+    if      (strcmp(cmd, "on")    == 0) led_state[led_id] = LED_STATE_ON;
+    else if (strcmp(cmd, "off")   == 0) led_state[led_id] = LED_STATE_OFF;
+    else if (strcmp(cmd, "blink") == 0) led_state[led_id] = LED_STATE_BLINK;
+    else return -EINVAL;
+
+    pr_info("led_ctrl: sysfs → LED %d = %s\n", led_id, cmd);
+    return count;   /* IMPORTANT: always return count on success */
+}
+
+/* DEVICE_ATTR macro creates the sysfs attribute file */
+static DEVICE_ATTR_RO(status);    /* read-only:  only show() */
+static DEVICE_ATTR_WO(control);   /* write-only: only store() */
 
 /* ── module init / exit ─────────────────────────────────── */
 static int __init led_init(void)
