@@ -129,7 +129,7 @@ static int __init led_init(void)
     ret = cdev_add(&led_cdev, dev_num, 1);
     if (ret < 0) goto err_region;
 
-    led_class = class_create(THIS_MODULE, "led_ctrl");
+    led_class = class_create("led_ctrl");
     if (IS_ERR(led_class)) { 
         ret = PTR_ERR(led_class); 
         goto err_cdev; 

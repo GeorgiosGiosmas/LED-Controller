@@ -1,0 +1,1 @@
+savedcmd_led_ctrl.ko := /home/georgegio/buildroot/output/host/bin/arm-buildroot-linux-gnueabi-ld -r -EL -z noexecstack --no-warn-rwx-segments --build-id=sha1  -T /home/georgegio/buildroot/output/build/linux-6.18.7/scripts/module.lds -o led_ctrl.ko led_ctrl.o led_ctrl.mod.o .module-common.o
